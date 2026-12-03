@@ -940,3 +940,264 @@ describe('Suite 5: createAnnotationBatch & undoAnnotationBatch integration', () 
     assert.equal(S.annCounts.pdf_test_1, 1);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SUITE 6: LawPhil Rule on DNA Evidence (Backticks, Sec. 3(a) Prefixes,
+//          Continuation Prompt Stripping, Broken Multi-Line Tables, LaTeX)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('Suite 6: LawPhil Rule on DNA Evidence Part 1/5 regression', () => {
+  const LAWPHIL_SAMPLE = `# Rule on DNA Evidence — Reviewer (Part 1/5: Sections 1–3)
+
+*Scope & Batching Note: The Supreme Court's **Rule on DNA Evidence** (effective October 15, 2007) spans **14 sections**. To deliver uncompressed, recitation-ready depth across every provision—complete with verbatim text, interlocking Rules of Court and constitutional cross-rules, phrase-by-phrase dissection, and factual permutations—this reviewer is divided into five parts: **Part 1/5 (Sections 1–3)**, Part 2/5 (Sections 4–6), Part 3/5 (Sections 7–9), Part 4/5 (Sections 10–11), and Part 5/5 (Sections 12–14).*
+
+---
+
+#### Section 1. Scope
+
+> SECTION 1. Scope. – This Rule shall apply whenever DNA evidence, as defined in Section 3 hereof, is offered, used, or proposed to be offered or used as evidence in all criminal and civil actions as well as special proceedings.
+
+##### Overarching Doctrinal Foundation, Interlocking Cross-Rules, & Procedural Mechanics
+
+* **Universal Judicial Coverage:** Governs criminal actions, civil actions, and special proceedings.
+
+| Type of Proceeding Under Section 1 | Primary Evidentiary Role of DNA Evidence | Governing Quantum / Standard of Proof |
+| --- | --- | --- |
+| **Criminal Actions** | Direct identification linking suspect to crime-scene/victim biological samples (e.g., *People v. Vallejo*), or exclusion proving innocence; subject to post-conviction DNA testing after final judgment (Sections 6 & 10)
+
+ | **Proof beyond reasonable doubt** (Rule 133, Section 2; Rule 115, Section 1[a]); DNA operates alongside other evidence under the totality test (Section 9[b]) and circumstantial evidence rules (Rule 133, Section 4)
+
+ |
+| **Civil Actions** | Kinship analysis establishing or disproving parentage/filiation | **Preponderance of evidence** (Rule 133, Section 1), coupled with Section 9(c)'s conclusive proof of non-paternity and $\\ge 99.9\\%$ disputable presumption of paternity
+
+ |
+| **Special Proceedings** | Estate/heirship kinship determination and post-conviction *habeas corpus* | Merit shown after due hearing justifying reversal or modification |
+
+##### Phrase-by-Phrase Breakdown of Section 1
+
+###### 1. \`"This Rule shall apply whenever DNA evidence, as defined in Section 3 hereof"\`
+
+* **Strict Definitional Gatekeeper:** The mandatory phrasing \`"shall apply"\` leaves no judicial discretion.
+
+###### 2. \`"is offered, used, or proposed to be offered or used as evidence"\`
+
+* **Three-Stage Trigger:** Captures pre-offer, formal offer, and appreciation stages.
+
+###### 3. \`"in all criminal and civil actions as well as special proceedings"\`
+
+* **Comprehensive Judicial Reach:** Covers all three classifications of judicial remedies.
+
+##### Specific Permutations on Section 1
+
+1. **Pre-Suit Law Enforcement DNA Testing:** *Before any criminal complaint is filed, NBI tests swabs. Is the objection meritorious?*
+**No.** Section 4 (last paragraph) allows pre-suit DNA testing without a prior court order.
+2. **Confidentiality Before Formal Offer:** *A relative leaks the DNA profile before formal offer. Is this defense valid?*
+**No.** Section 1 extends the Rule to DNA evidence merely **"proposed to be offered or used as evidence."**
+
+---
+
+#### Section 2. Application of Other Rules on Evidence
+
+> Sec. 2. Application of other Rules on Evidence. – In all matters not specifically covered by this Rule, the Rules of Court and other pertinent provisions of law on evidence shall apply.
+
+##### Overarching Doctrinal Foundation, Interlocking Cross-Rules, & Procedural Mechanics
+
+* **Suppletory Integration Principle:** Integrates DNA evidence into the Rules of Court.
+
+| Procedural / Evidentiary Issue | Controlled Specifically by the Rule on DNA Evidence | Controlled Suppletorily by the Rules of Court / Pertinent Laws (Section 2) |
+| --- | --- | --- |
+| **Evaluating Weight & Sufficiency** | Sections 7–9 (paternity thresholds $< 99.9\\%$ vs $\\ge 99.9\\%$) | Rule 133, Sections 1, 2, and 4
+
+ |
+
+##### Phrase-by-Phrase Breakdown of Section 2
+
+###### 1. \`"In all matters not specifically covered by this Rule"\`
+
+* **Supremacy of Specific DNA Rules:** Special rules prevail where stated.
+
+###### 2. \`"the Rules of Court"\`
+
+* **Cross-Rule Breadth:** Includes Criminal Procedure, Civil Procedure, and Evidence.
+
+###### 3. \`"and other pertinent provisions of law on evidence shall apply"\`
+
+* **Constitutional Mandates:** Incorporates Article III exclusionary rules.
+
+##### Specific Permutations on Section 2
+
+1. **Failure to Formally Offer Court-Ordered DNA Results:** *Can the trial court rely on an unoffered DNA report?*
+**No.** Rule 132, Section 34 applies suppletorily under Section 2.
+
+---
+
+#### Section 3. Definition of Terms
+
+> Sec. 3. Definition of Terms. – For purposes of this Rule, the following terms shall be defined as follows:
+> a. “Biological sample” means any organic material originating from a person’s body, even if found in inanimate objects, that is susceptible to DNA testing. This includes blood, saliva and other body fluids, tissues, hairs and bones;
+> b. “DNA” means deoxyribonucleic acid, which is the chain of molecules found in every nucleated cell of the body. The totality of an individual’s DNA is unique for the individual, except identical twins;
+> c. “DNA evidence” constitutes the totality of the DNA profiles, results and other genetic information directly generated from DNA testing of biological samples;
+> d. “DNA profile” means genetic information derived from DNA testing of a biological sample obtained from a person, which biological sample is clearly identifiable as originating from that person;
+> e. “DNA testing” means verified and credible scientific methods which include the extraction of DNA from biological samples, the generation of DNA profiles and the comparison of the information obtained from the DNA testing of biological samples for the purpose of determining, with reasonable certainty, whether or not the DNA obtained from two or more distinct biological samples originates from the same person (direct identification) or if the biological samples originate from related persons (kinship analysis); and
+> f. “Probability of Parentage” means the numerical estimate for the likelihood of parentage of a putative parent compared with the probability of a random match of two unrelated individuals in a given population.
+
+##### Overarching Doctrinal Foundation, Interlocking Cross-Rules, & Forensic Architecture
+
+* **Sequential Forensic-to-Evidentiary Chain:** Maps collection to evaluation (extraction $\\rightarrow$ profile generation $\\rightarrow$ comparison; $< 99.9\\%$ corroborative; $\\ge 99.9\\%$ disputable presumption; costs around $100 and $200).
+
+##### Phrase-by-Phrase Breakdown of Section 3
+
+###### 1. \`Sec. 3(a): "“Biological sample” means any organic material originating from a person’s body, even if found in inanimate objects, that is susceptible to DNA testing. This includes blood, saliva and other body fluids, tissues, hairs and bones"\`
+
+* **Organic Material:** Excludes inorganic materials.
+
+###### 2. \`Sec. 3(b): "“DNA” means deoxyribonucleic acid, which is the chain of molecules found in every nucleated cell of the body. The totality of an individual’s DNA is unique for the individual, except identical twins"\`
+
+* **Identical Twins Exception:** Requires totality corroboration.
+
+###### 3. \`Sec. 3(c): "“DNA evidence” constitutes the totality of the DNA profiles, results and other genetic information directly generated from DNA testing of biological samples"\`
+
+* **Informational Output:** Distinct from physical samples.
+
+###### 4. \`Sec. 3(d): "“DNA profile” means genetic information derived from DNA testing of a biological sample obtained from a person, which biological sample is clearly identifiable as originating from a person"\`
+
+* **Source Identifiability:** Ties to chain of custody.
+
+###### 5. \`Sec. 3(e): "“DNA testing” means verified and credible scientific methods which include the extraction of DNA from biological samples, the generation of DNA profiles and the comparison of the information obtained from the DNA testing of biological samples for the purpose of determining, with reasonable certainty, whether or not the DNA obtained from two or more distinct biological samples originates from the same person (direct identification) or if the biological samples originate from related persons (kinship analysis)"\`
+
+* **Three Stages:** Extraction, generation, comparison.
+
+###### 6. \`Sec. 3(f): "“Probability of Parentage” means the numerical estimate for the likelihood of parentage of a putative parent compared with the probability of a random match of two unrelated individuals in a given population"\`
+
+* **Comparative Ratio:** Contrasts likelihood vs. random match.
+
+##### Specific Permutations on Section 3
+
+1. **Identical Twins Exception:** *May the trial court convict one twin solely on the DNA match?*
+**No.** Section 3(b) recognizes identical twins as an exception.
+
+---
+
+*Do **not** reply with just \`"continue"\`—a bare continuation message does not pull the exact procedural and jurisprudential context needed for the next batch. Copy and send the prompt below for **Part 2/5**:*
+
+Continue the Rule on DNA Evidence Reviewer with Part 2/5 covering Sections 4, 5, and 6: Application for DNA Testing Order (Section 4), DNA Testing Order (Section 5), and Post-Conviction DNA Testing (Section 6).`;
+
+  it('parses all 3 LawPhil sections and all 12 backtick/prefixed phrases without phantom preamble or trailing continuation prompt', () => {
+    const parsed = parseCodalAnnotations(LAWPHIL_SAMPLE);
+
+    assert.equal(parsed.ruleHeading, 'Rule on DNA Evidence — Reviewer (Part 1/5: Sections 1–3)');
+    assert.equal(parsed.sections.length, 3, 'should have exactly Sections 1, 2, and 3 (no phantom preamble section)');
+
+    assert.equal(parsed.sections[0].sectionHeading, 'Section 1. Scope');
+    assert.equal(parsed.sections[0].phrases.length, 3);
+    assert.equal(
+      parsed.sections[0].phrases[0].targetText,
+      'This Rule shall apply whenever DNA evidence, as defined in Section 3 hereof'
+    );
+
+    assert.equal(parsed.sections[1].sectionHeading, 'Section 2. Application of Other Rules on Evidence');
+    assert.equal(parsed.sections[1].phrases.length, 3);
+    assert.equal(parsed.sections[1].phrases[1].targetText, 'the Rules of Court');
+
+    assert.equal(parsed.sections[2].sectionHeading, 'Section 3. Definition of Terms');
+    assert.equal(parsed.sections[2].phrases.length, 6);
+    assert.ok(
+      parsed.sections[2].phrases[0].targetText.startsWith('“Biological sample” means any organic material originating from a person’s body'),
+      `expected backtick and Sec. 3(a): prefix stripped, got: ${parsed.sections[2].phrases[0].targetText}`
+    );
+    assert.ok(
+      parsed.sections[2].phrases[5].targetText.startsWith('“Probability of Parentage” means the numerical estimate'),
+      `expected Sec. 3(f) target, got: ${parsed.sections[2].phrases[5].targetText}`
+    );
+
+    // Continuation prompt must be stripped from Section 3 permutations
+    assert.ok(!/do\s+\*\*?not\*\*?\s+reply/i.test(parsed.sections[2].permutationsMarkdown));
+    assert.ok(!/Continue the Rule on DNA Evidence Reviewer/i.test(parsed.sections[2].permutationsMarkdown));
+    assert.ok(/Identical Twins Exception/.test(parsed.sections[2].permutationsMarkdown));
+
+    // Also test alternate continuation prompt variations
+    const altPrompt = `#### Section 1. Scope
+> SECTION 1. Scope. – This Rule shall apply.
+
+##### Specific Permutations on Section 1
+1. **Q:** Test?
+**A:** Yes.
+
+---
+*Copy and paste the following prompt for Part 3/5:*
+Continue with Part 3/5 covering Sections 7-9.`;
+    const altParsed = parseCodalAnnotations(altPrompt);
+    assert.equal(altParsed.sections.length, 1);
+    assert.ok(!/Copy and paste/i.test(altParsed.sections[0].permutationsMarkdown));
+    assert.ok(!/Continue with Part 3\/5/i.test(altParsed.sections[0].permutationsMarkdown));
+  });
+
+  it('matches all 15 LawPhil items (3 headers + 12 phrases) against mock LawPhil PDF text', async () => {
+    const page1 = makeMockPdfPage(1, [
+      'RULE ON DNA EVIDENCE',
+      'SECTION 1. Scope. – This Rule shall apply whenever DNA evidence, as defined in Section 3 hereof, is offered,',
+      'used, or proposed to be offered or used as evidence in all criminal and civil actions as well as special proceedings.',
+      'Sec. 2. Application of other Rules on Evidence. – In all matters not specifically covered by this Rule, the Rules of',
+      'Court and other pertinent provisions of law on evidence shall apply.',
+      'Sec. 3. Definition of Terms. – For purposes of this Rule, the following terms shall be defined as follows:',
+      'a. “Biological sample” means any organic material originating from a person’s body, even if found in inanimate',
+      'objects, that is susceptible to DNA testing. This includes blood, saliva and other body fluids, tissues, hairs and',
+      'bones;',
+      'b. “DNA” means deoxyribonucleic acid, which is the chain of molecules found in every nucleated cell of the',
+      'body. The totality of an individual’s DNA is unique for the individual, except identical twins;',
+      'c. “DNA evidence” constitutes the totality of the DNA profiles, results and other genetic information directly',
+      'generated from DNA testing of biological samples;',
+      'd. “DNA profile” means genetic information derived from DNA testing of a biological sample obtained from a',
+      'person, which biological sample is clearly identifiable as originating from that person;',
+      'e. “DNA testing” means verified and credible scientific methods which include the extraction of DNA from',
+      'biological samples, the generation of DNA profiles and the comparison of the information obtained from the DNA',
+      'testing of biological samples for the purpose of determining, with reasonable certainty, whether or not the DNA',
+      'obtained from two or more distinct biological samples originates from the same person (direct identification) or',
+      'if the biological samples originate from related persons (kinship analysis); and',
+      'f. “Probability of Parentage” means the numerical estimate for the likelihood of parentage of a putative parent',
+      'compared with the probability of a random match of two unrelated individuals in a given population.',
+    ]);
+
+    const pdfDoc = makeMockPdfDoc([page1]);
+    const pagesData = [await extractNormalizedPageTokens(pdfDoc, 1)];
+    const stream = buildDocumentTextStream(pagesData);
+
+    const parsed = parseCodalAnnotations(LAWPHIL_SAMPLE);
+    const result = matchCodalSectionsToPdf(parsed, stream, { curPage: 1 });
+
+    assert.equal(result.stats.total, 15, '3 headers + 12 phrases = 15 items');
+    assert.equal(result.stats.matched, 15, `expected all 15 items matched, unmatched=${result.stats.unmatched}`);
+    assert.equal(result.stats.unmatched, 0);
+
+    for (const secRes of result.sections) {
+      assert.ok(secRes.headerMatch.status !== 'unmatched', `${secRes.headerMatch.label} matched`);
+      assert.ok(!secRes.headerMatch.matchedText.includes('–'), 'header stops before en-dash');
+      for (const pm of secRes.phraseMatches) {
+        assert.ok(pm.status !== 'unmatched', `${secRes.headerMatch.label} ${pm.label} matched`);
+        assert.ok(pm.rects.length >= 1);
+      }
+    }
+  });
+
+  it('renders broken multi-line pipe tables intact and converts inline LaTeX symbols while preserving currency', () => {
+    const parsed = parseCodalAnnotations(LAWPHIL_SAMPLE);
+    const sec1Payloads = buildSectionNotePayloads(parsed.sections[0]);
+    const sec1Overview = sec1Payloads[0];
+
+    assert.ok(sec1Overview.includes('<table class="note-table"'), 'renders Section 1 pipe table');
+    assert.ok(sec1Overview.includes('>Type of Proceeding Under Section 1</th>'));
+    assert.ok(sec1Overview.includes('<b>Criminal Actions</b>'));
+    assert.ok(sec1Overview.includes('<b>Civil Actions</b>'));
+    assert.ok(sec1Overview.includes('<b>Special Proceedings</b>'));
+    assert.ok(sec1Overview.includes('≥ 99.9%'), 'converts $\\ge 99.9\\%$ to Unicode');
+    assert.ok(!sec1Overview.includes('$\\ge'), 'no raw LaTeX left in table');
+
+    const sec2Overview = buildSectionNotePayloads(parsed.sections[1])[0];
+    assert.ok(sec2Overview.includes('&lt; 99.9%'), 'escapes < safely in $< 99.9\\%$');
+    assert.ok(sec2Overview.includes('≥ 99.9%'));
+
+    const sec3Overview = buildSectionNotePayloads(parsed.sections[2])[0];
+    assert.ok(sec3Overview.includes('→'), 'converts $\\rightarrow$ to arrow');
+    assert.ok(sec3Overview.includes('$100 and $200'), 'preserves dollar currency amounts untouched');
+  });
+});
