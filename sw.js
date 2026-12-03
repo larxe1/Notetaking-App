@@ -3,7 +3,7 @@
 // Network-First with Cache Fallback for Offline Study
 // ═══════════════════════════════════════════════
 
-const CACHE_NAME = 'legal-annotator-shell-v130';
+const CACHE_NAME = 'legal-annotator-shell-v131';
 
 const STATIC_ASSETS = [
   './',
@@ -25,6 +25,8 @@ const STATIC_ASSETS = [
   './src/offline.js',
   './src/export.js',
   './src/annotate.js',
+  './src/bulk-annotate.js',
+  './src/bulk-annotate-engine.js',
   './src/viewer.js',
   './src/db.js',
   './src/drive.js',
