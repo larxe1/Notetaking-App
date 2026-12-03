@@ -1200,4 +1200,98 @@ Continue with Part 3/5 covering Sections 7-9.`;
     assert.ok(sec3Overview.includes('→'), 'converts $\\rightarrow$ to arrow');
     assert.ok(sec3Overview.includes('$100 and $200'), 'preserves dollar currency amounts untouched');
   });
+
+  it('drops empty container phrase headings, emits only bullet sub-phrases without overlap, and keeps parent with own commentary intact', async () => {
+    const sample = `#### Section 1. Scope
+
+> SECTION 1. Scope. – This Rule shall apply whenever DNA evidence, as defined in Section 3 hereof, is offered, used, or proposed to be offered or used as evidence in all criminal and civil actions as well as special proceedings.
+
+##### Phrase-by-Phrase Breakdown of Section 1
+
+###### 2. \`"is offered, used, or proposed to be offered or used as evidence"\`
+
+* **\`"proposed to be offered or used"\`:** Captures the pre-offer and discovery phases.
+* **\`"offered"\`:** Captures the formal tender of the DNA profiles.
+* **\`"used"\`:** Captures the court's appreciation and weighing of admitted DNA evidence.
+
+---
+
+#### Section 3. Definition of Terms
+
+> Sec. 3. Definition of Terms. – For purposes of this Rule, the following terms shall be defined as follows:
+> c. “DNA evidence” constitutes the totality of the DNA profiles, results and other genetic information directly generated from DNA testing of biological samples;
+> e. “DNA testing” means verified and credible scientific methods which include the extraction of DNA from biological samples, the generation of DNA profiles and the comparison of the information obtained from the DNA testing of biological samples for the purpose of determining, with reasonable certainty, whether or not the DNA obtained from two or more distinct biological samples originates from the same person (direct identification) or if the biological samples originate from related persons (kinship analysis);
+
+##### Phrase-by-Phrase Breakdown of Section 3
+
+###### 3. \`Sec. 3(c): "“DNA evidence” constitutes the totality of the DNA profiles, results and other genetic information directly generated from DNA testing of biological samples"\`
+
+* **Informational Output vs. Physical Specimen:** Strictly defined, DNA evidence consists of generated genetic information.
+* **\`"directly generated from DNA testing"\`:** Excludes non-DNA laboratory outputs.
+
+###### 5. \`Sec. 3(e): "“DNA testing” means verified and credible scientific methods which include the extraction of DNA from biological samples, the generation of DNA profiles and the comparison of the information obtained from the DNA testing of biological samples for the purpose of determining, with reasonable certainty, whether or not the DNA obtained from two or more distinct biological samples originates from the same person (direct identification) or if the biological samples originate from related persons (kinship analysis)"\`
+
+* **\`"verified and credible scientific methods"\`:** Sets the threshold scientific validity standard, which is operationalized at the application stage by Section 4(c).
+* **Three Mandatory Scientific Stages:** "DNA testing" encompasses extraction, generation, and comparison.
+* **\`"for the purpose of determining, with reasonable certainty"\`:** The scientific benchmark of DNA testing is reasonable certainty.
+* **Dual Purposes (direct identification vs. kinship analysis):**
+  * **Direct identification:** Same person.
+  * **Kinship analysis:** Related persons.
+`;
+
+    const parsed = parseCodalAnnotations(sample);
+    assert.equal(parsed.sections.length, 2);
+
+    // Section 1: empty parent dropped; only 3 sub-phrases emitted sequentially 1..3
+    const s1 = parsed.sections[0];
+    assert.equal(s1.phrases.length, 3);
+    assert.deepEqual(s1.phrases.map(p => p.index), [1, 2, 3]);
+    assert.equal(s1.phrases[0].targetText, 'proposed to be offered or used');
+    assert.equal(s1.phrases[1].targetText, 'offered');
+    assert.equal(s1.phrases[2].targetText, 'used');
+    assert.ok(!s1.phrases[0].commentaryMarkdown.startsWith('**'), 'strips orphan bold markers after colon');
+    assert.ok(s1.phrases[0].commentaryMarkdown.startsWith('Captures the pre-offer'));
+
+    // Section 3: Sec. 3(c) remains 1 parent phrase (has own commentary); Sec. 3(e) splits into ONLY 2 sub-phrases (no empty parent)
+    const s3 = parsed.sections[1];
+    assert.equal(s3.phrases.length, 3);
+    assert.deepEqual(s3.phrases.map(p => p.index), [1, 2, 3]);
+    assert.ok(s3.phrases[0].targetText.startsWith('“DNA evidence” constitutes'));
+    assert.ok(s3.phrases[0].commentaryMarkdown.includes('Informational Output'));
+    assert.ok(s3.phrases[0].commentaryMarkdown.includes('directly generated from DNA testing'));
+    assert.equal(s3.phrases[1].targetText, 'verified and credible scientific methods');
+    assert.ok(s3.phrases[1].commentaryMarkdown.includes('Three Mandatory Scientific Stages'));
+    assert.equal(s3.phrases[2].targetText, 'for the purpose of determining, with reasonable certainty');
+    assert.ok(s3.phrases[2].commentaryMarkdown.includes('Kinship analysis'));
+
+    // Match against PDF text and verify Section 1 out-of-order sub-phrases ("offered", "used") do NOT overlap "proposed to be offered or used"
+    const page1 = makeMockPdfPage(1, [
+      'SECTION 1. Scope. – This Rule shall apply whenever DNA evidence, as defined in Section 3 hereof, is offered,',
+      'used, or proposed to be offered or used as evidence in all criminal and civil actions as well as special proceedings.',
+      'Sec. 3. Definition of Terms. – For purposes of this Rule, the following terms shall be defined as follows:',
+      'c. “DNA evidence” constitutes the totality of the DNA profiles, results and other genetic information directly generated from DNA testing of biological samples;',
+      'e. “DNA testing” means verified and credible scientific methods which include the extraction of DNA from biological samples, the generation of DNA profiles and the comparison of the information obtained from the DNA testing of biological samples for the purpose of determining, with reasonable certainty, whether or not the DNA obtained from two or more distinct biological samples originates from the same person (direct identification) or if the biological samples originate from related persons (kinship analysis);',
+    ]);
+    const pdfDoc = makeMockPdfDoc([page1]);
+    const stream = buildDocumentTextStream([await extractNormalizedPageTokens(pdfDoc, 1)]);
+    const res = matchCodalSectionsToPdf(parsed, stream, { curPage: 1 });
+
+    assert.equal(res.stats.total, 8, '2 headers + 6 phrases = 8 items');
+    assert.equal(res.stats.matched, 8);
+    assert.equal(res.stats.unmatched, 0);
+
+    const pProposed = res.sections[0].phraseMatches[0];
+    const pOffered = res.sections[0].phraseMatches[1];
+    const pUsed = res.sections[0].phraseMatches[2];
+    const rectsOverlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) > 0.001 &&
+      Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) > 0.001;
+    for (const rProp of pProposed.rects) {
+      for (const rOff of pOffered.rects) {
+        assert.equal(rectsOverlap(rProp, rOff), false, 'offered must not overlap proposed to be offered or used');
+      }
+      for (const rUsed of pUsed.rects) {
+        assert.equal(rectsOverlap(rProp, rUsed), false, 'used must not overlap proposed to be offered or used');
+      }
+    }
+  });
 });
