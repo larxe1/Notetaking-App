@@ -3,7 +3,7 @@
 // Network-First with Cache Fallback for Offline Study
 // ═══════════════════════════════════════════════
 
-const CACHE_NAME = 'legal-annotator-shell-v131';
+const CACHE_NAME = 'legal-annotator-shell-v132';
 
 const STATIC_ASSETS = [
   './',
@@ -53,6 +53,7 @@ const STATIC_ASSETS = [
   './src/ocr.js',
   './src/ocr-studio.js',
   './src/schedule.js',
+  './src/page-range.js',
   './src/smart-copy.js',
   './src/syllabus.js',
   './src/tags.js',
