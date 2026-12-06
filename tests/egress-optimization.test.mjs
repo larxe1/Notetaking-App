@@ -767,16 +767,68 @@ describe('backup.js egress optimizations', () => {
       await mockDocument.getElementById('backup-drive-btn').click();
     }
 
-    const appSettingsQueries = mockSupabase.queryCalls.filter(q => q.table === 'app_settings');
-    assert.equal(appSettingsQueries.length, 1);
+    const appSettingsSelects = mockSupabase.queryCalls.filter(q => q.table === 'app_settings' && q.op === 'select');
+    assert.equal(appSettingsSelects.length, 1);
     assert.ok(
-      appSettingsQueries[0].filters.some(
+      appSettingsSelects[0].filters.some(
         f => f.op === 'not' && f.col === 'key' && f.matchOp === 'like' && f.val === 'ocr_cache_%'
       ),
       'backup app_settings query must exclude ocr_cache_% via .not("key", "like", "ocr_cache_%")'
     );
+    assert.ok(
+      appSettingsSelects[0].filters.some(
+        f => f.op === 'neq' && f.col === 'key' && f.val === 'backup_last_meta_v1'
+      ),
+      'backup app_settings query must exclude backup_last_meta_v1 via .neq("key", "backup_last_meta_v1")'
+    );
+    const metaUpsert = mockSupabase.queryCalls.find(
+      q => q.table === 'app_settings' && q.op === 'upsert' && q.payload?.key === 'backup_last_meta_v1'
+    );
+    assert.ok(metaUpsert, 'successful Drive backup must upsert backup_last_meta_v1 in app_settings');
+    assert.equal(JSON.parse(metaUpsert.payload.value).fp, JSON.stringify(fp));
     assert.ok(mockSupabase.queryCalls.some(q => q.table === 'subjects'));
     assert.ok(fetchCalls.length > 0, 'manual driveBackup should upload to Drive');
+  });
+
+  it('silent driveBackup on Device B skips _collectData() and Drive upload when cloud backup_last_meta_v1 matches fingerprint', async () => {
+    mockLocalStorage.setItem('driveToken', 'tok_dev_b');
+    mockLocalStorage.setItem('driveFolderId', 'drv_root');
+    // Device B has NO local backup_last_auto_ts or backup_last_fingerprint
+    const fp = { subjects: [3, '2026-12-01T00:00:00Z'], total_rows: 99 };
+    const fpStr = JSON.stringify(fp);
+
+    mockSupabase.rpcHandler = (fnName) => {
+      if (fnName === 'get_backup_fingerprint') return { data: fp, error: null };
+      return { data: null, error: null };
+    };
+    mockSupabase.queryHandler = (desc) => {
+      if (
+        desc.table === 'app_settings' &&
+        desc.op === 'select' &&
+        desc.filters.some(f => f.op === 'eq' && f.col === 'key' && f.val === 'backup_last_meta_v1')
+      ) {
+        return { data: { value: JSON.stringify({ fp: fpStr, ts: Date.now() - 5000 }) }, error: null };
+      }
+      return { data: [], error: null };
+    };
+
+    const startupTimer = capturedTimers.find(t => t.type === 'timeout' && t.delay === 15000);
+    if (typeof backupMod.driveBackup === 'function') {
+      await backupMod.driveBackup({ silent: true });
+    } else {
+      await startupTimer.fn();
+    }
+
+    assert.equal(mockSupabase.rpcCalls.filter(r => r.fnName === 'get_backup_fingerprint').length, 1);
+    const metaLookups = mockSupabase.queryCalls.filter(
+      q => q.table === 'app_settings' && q.op === 'select' && q.filters.some(f => f.col === 'key' && f.val === 'backup_last_meta_v1')
+    );
+    assert.equal(metaLookups.length, 1, 'Device B must check backup_last_meta_v1 in app_settings');
+    assert.equal(mockSupabase.queryCalls.some(q => q.table === 'subjects'), false, 'Device B must skip _collectData() when cloud backup_last_meta_v1 matches');
+    assert.equal(mockSupabase.queryCalls.some(q => q.table === 'folders'), false);
+    assert.equal(fetchCalls.length, 0, 'Device B must not upload duplicate backup to Drive');
+    assert.equal(mockLocalStorage.getItem('backup_last_fingerprint'), fpStr);
+    assert.ok(Number(mockLocalStorage.getItem('backup_last_auto_ts')) > Date.now() - 10_000);
   });
 });
 
