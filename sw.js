@@ -3,7 +3,7 @@
 // Network-First with Cache Fallback for Offline Study
 // ═══════════════════════════════════════════════
 
-const CACHE_NAME = 'legal-annotator-shell-v132';
+const CACHE_NAME = 'legal-annotator-shell-v133';
 
 const STATIC_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   './thinking.gif',
   './icon.svg',
   './src/style.css',
+  './src/group-notes.css',
   './src/main.js',
   './src/storage.js',
   './src/offline.js',
@@ -41,6 +42,7 @@ const STATIC_ASSETS = [
   './src/search.js',
   './src/tablepicker.js',
   './src/notepad.js',
+  './src/group-notes.js',
   './src/pdfcache.js',
   './src/outbox.js',
   './src/diag.js',
