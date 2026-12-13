@@ -712,7 +712,7 @@ describe('pdfcache.js IndexedDB v4 stores (group_notes_cache & pdf_text_index)',
       cachedAt: 1700000000000,
     });
     assert.equal(gOk, true);
-    assert.equal(mockIDB.getLastOpenedVersion(), 4);
+    assert.equal(mockIDB.getLastOpenedVersion(), 5);
 
     const gLoaded = await getCachedGroupDoc('gdoc-123');
     assert.equal(gLoaded.doc_id, 'gdoc-123');

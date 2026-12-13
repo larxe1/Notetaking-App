@@ -904,6 +904,7 @@ describe('notepad.js SHA-256 verification and fallback', () => {
     const editedHtml = '<p>Updated legal note</p>';
 
     S.pdfs = [{ id: pdfId, name: 'Case1.pdf', folder_id: 'f1' }];
+    S.curPDF = S.pdfs[0];
     mockSupabase.queryHandler = (desc) => {
       if (desc.table === 'pdf_notes' && desc.op === 'select') {
         return { data: { content: noteHtml, digest: '' }, error: null };
