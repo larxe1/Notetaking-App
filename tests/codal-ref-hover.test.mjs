@@ -54,52 +54,110 @@ globalThis.CustomEvent = class CustomEvent {
   }
 };
 
-function makeFakeQuery() {
+let _mockDbFromOverride = null;
+
+function makeFakeQuery(table = '') {
+  const filters = { table, eq: {}, in: [] };
   const chain = {
     select() { return chain; },
-    eq() { return chain; },
-    in() { return chain; },
+    eq(col, val) { filters.eq[col] = val; return chain; },
+    in(col, vals) { filters.in.push({ col, vals }); return chain; },
     order() { return chain; },
     upsert() { return Promise.resolve({ data: null, error: null }); },
     update() { return chain; },
     maybeSingle() { return Promise.resolve({ data: null, error: null }); },
-    then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+    then(resolve, reject) {
+      const p = _mockDbFromOverride
+        ? Promise.resolve(_mockDbFromOverride(table, filters))
+        : Promise.resolve({ data: [], error: null });
+      return p.then(resolve, reject);
+    },
   };
   return chain;
 }
 
 globalThis.supabase = {
   createClient() {
-    return { from: () => makeFakeQuery() };
+    return { from: (table) => makeFakeQuery(table) };
   },
 };
 
 function makeMockNode({ nodeType = 1, tagName = 'DIV', id = '', textContent = '', innerHTML = '' } = {}) {
+  const attrs = new Map();
+  let _innerHTML = innerHTML;
   const node = {
     nodeType,
     tagName: nodeType === 1 ? tagName.toUpperCase() : undefined,
     id,
+    className: '',
     textContent,
-    innerHTML,
+    get innerHTML() { return _innerHTML; },
+    set innerHTML(v) {
+      _innerHTML = String(v ?? '');
+      if (_innerHTML === '') node.childNodes = [];
+    },
     parentNode: null,
     parentElement: null,
     childNodes: [],
     style: {},
+    dataset: {},
     classList: {
       _s: new Set(),
       add(...cs) { cs.forEach(c => this._s.add(c)); },
       remove(...cs) { cs.forEach(c => this._s.delete(c)); },
       contains(c) { return this._s.has(c); },
+      toggle(c, force) {
+        if (force === undefined ? !this._s.has(c) : force) {
+          this._s.add(c);
+          return true;
+        }
+        this._s.delete(c);
+        return false;
+      },
     },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.get(k) ?? null; },
     appendChild(child) {
       child.parentNode = node;
       child.parentElement = node.nodeType === 1 ? node : null;
       node.childNodes.push(child);
       return child;
     },
+    removeChild(child) {
+      const idx = node.childNodes.indexOf(child);
+      if (idx >= 0) node.childNodes.splice(idx, 1);
+      child.parentNode = null;
+      child.parentElement = null;
+      return child;
+    },
+    replaceChild(nextChild, oldChild) {
+      const idx = node.childNodes.indexOf(oldChild);
+      if (idx >= 0) {
+        node.childNodes[idx] = nextChild;
+        nextChild.parentNode = node;
+        nextChild.parentElement = node.nodeType === 1 ? node : null;
+        oldChild.parentNode = null;
+        oldChild.parentElement = null;
+      }
+      return oldChild;
+    },
     addEventListener() {},
     removeEventListener() {},
-    querySelector() { return null; },
+    getBoundingClientRect() { return { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20 }; },
+    querySelector(sel) {
+      const cls = sel.startsWith('.') ? sel.slice(1) : '';
+      if (!cls) return null;
+      const visit = (n) => {
+        for (const c of (n.childNodes || [])) {
+          const classes = String(c.className || '').split(/\s+/).filter(Boolean);
+          if (classes.includes(cls) || c.classList?.contains?.(cls)) return c;
+          const found = visit(c);
+          if (found) return found;
+        }
+        return null;
+      };
+      return visit(node);
+    },
   };
   return node;
 }
@@ -156,6 +214,7 @@ globalThis.document = {
   body: makeMockNode({ nodeType: 1, tagName: 'BODY', id: 'body' }),
 };
 
+const _windowListeners = new Map();
 globalThis.window = {
   APP_CONFIG: {
     SUPABASE_URL: 'https://example.supabase.co',
@@ -165,9 +224,20 @@ globalThis.window = {
   supabase: globalThis.supabase,
   innerWidth: 1280,
   innerHeight: 800,
-  addEventListener() {},
-  removeEventListener() {},
-  dispatchEvent() { return true; },
+  addEventListener(type, fn) {
+    if (!_windowListeners.has(type)) _windowListeners.set(type, new Set());
+    _windowListeners.get(type).add(fn);
+  },
+  removeEventListener(type, fn) {
+    _windowListeners.get(type)?.delete(fn);
+  },
+  dispatchEvent(ev) {
+    const fns = _windowListeners.get(ev?.type);
+    if (fns) {
+      for (const fn of Array.from(fns)) fn(ev);
+    }
+    return true;
+  },
 };
 
 after(() => {
@@ -178,9 +248,22 @@ after(() => {
 const { S } = await import('../src/state.js');
 const { parseNoteSourceMeta } = await import('../src/codal-ref-engine.js');
 const {
+  getCachedProvisionIndexSync,
+  ensurePdfProvisionIndex,
+} = await import('../src/codal-ref.js');
+const {
+  HOVER_INTENT_MS,
+  POINTER_THROTTLE_MS,
+  ANNS_CLOUD_TTL_MS,
   refreshFolderCitationHighlights,
   extractMentioningBullet,
   saveMentioningBulletToPdf,
+  prewarmCodalRefForFolder,
+  _loadAnnotationsForTargetPdf,
+  _showHoverCardForCitation,
+  _getAnnsCacheEntryForTest,
+  _getHoverCardStateForTest,
+  _resetHoverCachesForTest,
 } = await import('../src/codal-ref-hover.js');
 
 describe('Task 5: src/codal-ref-hover.js — Review Focus #1 & #3', () => {
@@ -462,5 +545,481 @@ describe('Task 5: src/codal-ref-hover.js — Review Focus #1 & #3', () => {
     const persisted = JSON.parse(globalThis.localStorage.getItem('local_anns_pdf_cc'));
     assert.equal(persisted.length, 2);
     assert.ok(persisted.find(a => a.id === 'ann_existing_keep'));
+  });
+});
+
+describe('Task R2-5: Instant-Hover Cache & Pre-Warm', () => {
+  beforeEach(() => {
+    _mockDbFromOverride = null;
+    _resetHoverCachesForTest();
+    globalThis.localStorage.clear();
+    mockDomById.clear();
+    mockHighlightsMap.clear();
+    globalThis.document.body.childNodes = [];
+
+    S.curPDF = null;
+    S.pdfDoc = null;
+    S.pdfCache = {};
+    S.annotations = [];
+    S.annCounts = {};
+    S.activeColor = '#f2df8d';
+    S.colorCats = [{ hex_color: '#f2df8d', name: 'Yellow' }];
+    S.subjects = [{ id: 'subj_torts', name: 'Torts and Damages' }];
+    S.pdfs = [
+      { id: 'pdf_cc', name: 'Civil Code', linked_pdf_id: null, subject_id: 'subj_torts', drive_file_id: 'drv_cc' },
+      { id: 'pdf_sales_cc', name: 'Civil Code', linked_pdf_id: 'pdf_cc', subject_id: 'subj_torts' },
+    ];
+    S.folders = [
+      { id: 'fold_parent', name: 'Damages', subject_id: 'subj_torts', parent_folder_id: null },
+      { id: 'fold_child', name: 'Moral Damages', subject_id: 'subj_torts', parent_folder_id: 'fold_parent' },
+    ];
+    S.codalDefaultPdfs = {
+      updatedAt: 1,
+      subjects: { subj_torts: 'pdf_cc' },
+      folders: {},
+    };
+    S.activeFolderId = 'fold_child';
+    S.activeFolderDoc = S.folders[1];
+  });
+
+  it('1. lowers HOVER_INTENT_MS to 90, POINTER_THROTTLE_MS to 24, and sets ANNS_CLOUD_TTL_MS to 120000', () => {
+    assert.equal(HOVER_INTENT_MS, 90);
+    assert.equal(POINTER_THROTTLE_MS, 24);
+    assert.equal(ANNS_CLOUD_TTL_MS, 120000);
+  });
+
+  it('2. _loadAnnotationsForTargetPdf chunks annotation_notes queries into batches of 150, persists to local_anns_<id>, and reuses _annsCacheByPdf with ZERO duplicate Supabase queries within TTL', async () => {
+    const cloudAnns = Array.from({ length: 440 }, (_, i) => ({
+      id: `ann_${i}`,
+      pdf_file_id: 'pdf_cc',
+      page: 1,
+      highlighted_text: i === 0 ? 'Art. 2219.' : `Item ${i}`,
+      notes: [],
+      tags: [],
+    }));
+    const cloudNotes = [
+      { id: 'note_0', annotation_id: 'ann_0', note_html: '<p>Moral damages</p>', order_index: 0 },
+      { id: 'note_439', annotation_id: 'ann_439', note_html: '<p>Last note</p>', order_index: 0 },
+    ];
+
+    let annQueries = 0;
+    const noteChunkSizes = [];
+    _mockDbFromOverride = (table, filters) => {
+      if (table === 'annotations') {
+        annQueries++;
+        return { data: cloudAnns, error: null };
+      }
+      if (table === 'annotation_notes') {
+        const chunk = filters.in[0]?.vals || [];
+        noteChunkSizes.push(chunk.length);
+        const matched = cloudNotes.filter(n => chunk.includes(n.annotation_id));
+        return { data: matched, error: null };
+      }
+      return { data: [], error: null };
+    };
+
+    // First load hits Supabase once for annotations + 3 chunks (150, 150, 140) for notes
+    const first = await _loadAnnotationsForTargetPdf('pdf_cc');
+    assert.equal(annQueries, 1);
+    assert.deepEqual(noteChunkSizes, [150, 150, 140]);
+    assert.equal(first.anns.length, 440);
+    assert.equal(first.anns[0].notes.length, 1);
+    assert.equal(first.anns[439].notes.length, 1);
+    assert.equal(first.byKey.get('article:2219')?.headerAnns.length, 1);
+
+    // Persisted back to local_anns_pdf_cc
+    const stored = JSON.parse(globalThis.localStorage.getItem('local_anns_pdf_cc'));
+    assert.equal(stored.length, 440);
+
+    // Repeated calls within TTL reuse _annsCacheByPdf with ZERO Supabase queries
+    const second = await _loadAnnotationsForTargetPdf('pdf_cc');
+    const third = await _loadAnnotationsForTargetPdf('pdf_cc');
+    assert.equal(annQueries, 1, 'must make ZERO duplicate annotations queries within TTL');
+    assert.equal(noteChunkSizes.length, 3, 'must make ZERO duplicate annotation_notes queries within TTL');
+    assert.equal(second.anns, first.anns);
+    assert.equal(third.byKey, first.byKey);
+
+    // When S.curPDF matches truePdfId, returns S.annotations in 0ms with ZERO Supabase queries
+    _resetHoverCachesForTest();
+    S.curPDF = S.pdfs[1]; // linked shortcut -> pdf_cc
+    S.annotations = [
+      { id: 'open_1', pdf_file_id: 'pdf_cc', highlighted_text: 'Art. 2205.', notes: [], tags: [] },
+    ];
+    const openRes = await _loadAnnotationsForTargetPdf('pdf_cc');
+    assert.equal(annQueries, 1, 'open PDF must trigger ZERO Supabase queries');
+    assert.equal(openRes.anns.length, 1);
+    assert.equal(openRes.byKey.get('article:2205')?.headerAnns.length, 1);
+  });
+
+  it('3. ensurePdfProvisionIndex({ allowRemoteFetch: false }) stops cleanly without calling remote fetch, and getCachedProvisionIndexSync returns 0ms memory hit once warmed', async () => {
+    assert.equal(getCachedProvisionIndexSync('pdf_cc'), null);
+
+    let remoteFetchCalls = 0;
+    const emptyRes = await ensurePdfProvisionIndex('pdf_cc', {
+      allowRemoteFetch: false,
+      deps: {
+        getCodalRefCache: async () => null,
+        getCachedPdfTextIndex: async () => null,
+        getCachedPDF: async () => null,
+        fetchPdfBytes: async () => {
+          remoteFetchCalls++;
+          return null;
+        },
+      },
+    });
+    assert.equal(emptyRes, null);
+    assert.equal(remoteFetchCalls, 0, 'allowRemoteFetch: false must never call remote fetch');
+    assert.equal(getCachedProvisionIndexSync('pdf_cc'), null);
+
+    // Warm from local pdf_text_index with allowRemoteFetch: false
+    const warmed = await ensurePdfProvisionIndex('pdf_cc', {
+      allowRemoteFetch: false,
+      deps: {
+        getCodalRefCache: async () => null,
+        getCachedPdfTextIndex: async () => ({
+          pdf_id: 'pdf_cc',
+          total_pages: 1,
+          updated_at: 1000,
+          pages: ['Art. 2219. Moral damages may be recovered in the following and analogous cases.'],
+        }),
+        setCodalRefCache: async () => true,
+        fetchPdfBytes: async () => {
+          remoteFetchCalls++;
+          return null;
+        },
+      },
+    });
+    assert.equal(remoteFetchCalls, 0);
+    assert.ok(warmed?.provisions?.['article:2219']);
+
+    const syncHit = getCachedProvisionIndexSync('pdf_sales_cc'); // linked shortcut canonicalizes to pdf_cc
+    assert.equal(syncHit, warmed);
+    assert.ok(syncHit.provisions['article:2219']);
+  });
+
+  it('4. prewarmCodalRefForFolder populates memory caches and _showHoverCardForCitation renders cached provisions + local annotations immediately with ZERO Indexing flash and ZERO blocking on Supabase', async () => {
+    const localAnns = [
+      {
+        id: 'ann_local_2219',
+        pdf_file_id: 'pdf_cc',
+        page: 164,
+        highlighted_text: 'Art. 2219.',
+        notes: [{ id: 'n_local', annotation_id: 'ann_local_2219', note_html: '<p>Local cached note</p>', order_index: 0 }],
+        tags: [],
+      },
+    ];
+    globalThis.localStorage.setItem('local_anns_pdf_cc', JSON.stringify(localAnns));
+
+    let resolveCloudQuery;
+    let supabaseCalls = 0;
+    _mockDbFromOverride = (table) => {
+      if (table === 'annotations') {
+        supabaseCalls++;
+        return new Promise((resolve) => { resolveCloudQuery = resolve; });
+      }
+      return { data: [], error: null };
+    };
+
+    let ensureOptsSeen = null;
+    const provIndexData = {
+      provisions: {
+        'article:2219': {
+          key: 'article:2219',
+          label: 'Art. 2219',
+          page: 164,
+          endPage: 164,
+          bodyText: 'Art. 2219. Moral damages may be recovered in the following and analogous cases.',
+        },
+      },
+      pages: ['Art. 2219. Moral damages may be recovered in the following and analogous cases.'],
+    };
+
+    // Start prewarm (do NOT await yet since Supabase is intentionally pending)
+    const prewarmPromise = prewarmCodalRefForFolder('fold_child', {
+      ensurePdfProvisionIndex: async (pdfId, opts) => {
+        ensureOptsSeen = opts;
+        // Simulate IDB warm populating codal-ref memory via real ensurePdfProvisionIndex
+        return ensurePdfProvisionIndex(pdfId, {
+          ...opts,
+          deps: {
+            getCodalRefCache: async () => ({
+              key: `provisions:${pdfId}`,
+              pdf_id: pdfId,
+              total_pages: 1,
+              text_updated_at: 500,
+              provisions: provIndexData.provisions,
+            }),
+            getCachedPdfTextIndex: async () => ({
+              pdf_id: pdfId,
+              total_pages: 1,
+              updated_at: 500,
+              pages: provIndexData.pages,
+            }),
+          },
+        });
+      },
+    });
+
+    // Synchronously right after prewarm starts, _annsCacheByPdf is ALREADY primed from local_anns_pdf_cc
+    const syncCached = _getAnnsCacheEntryForTest('pdf_cc');
+    assert.ok(syncCached);
+    assert.equal(syncCached.anns.length, 1);
+    assert.equal(syncCached.isFromCloud, false);
+
+    // Wait a microtask for IDB provision warm to finish while Supabase is STILL pending
+    await new Promise(r => setTimeout(r, 15));
+    assert.deepEqual(ensureOptsSeen, { allowRemoteFetch: false });
+    assert.ok(getCachedProvisionIndexSync('pdf_cc')?.provisions?.['article:2219']);
+
+    // Trigger hover while Supabase is STILL pending -> Zero-Wait Fast Path!
+    const hoverPromise = _showHoverCardForCitation({
+      citation: { kind: 'article', num: '2219', par: null, key: 'article:2219', rawText: 'Art. 2219' },
+      textNode: makeMockNode({ nodeType: 3, textContent: 'Art. 2219' }),
+      anchorRect: { left: 100, top: 100, right: 160, bottom: 118 },
+    });
+
+    const cardState = await hoverPromise;
+    assert.equal(cardState.loadingMsg, '', 'fast path must have ZERO Indexing/Loading flash');
+    assert.equal(cardState.provision?.label, 'Art. 2219');
+    assert.equal(cardState.anns.length, 1);
+    assert.equal(cardState.anns[0].id, 'ann_local_2219');
+    assert.equal(supabaseCalls, 1, 'inflight cloud refresh must be deduplicated with prewarm');
+
+    // Card DOM already displays codal text and cached annotation without waiting on Supabase
+    const { cardEl } = _getHoverCardStateForTest();
+    const bodyEl = cardEl.querySelector('.codal-ref-card__body');
+    const annsEl = cardEl.querySelector('.codal-ref-card__anns');
+    assert.match(bodyEl.innerHTML, /Moral damages may be recovered/);
+    assert.match(annsEl.childNodes[1].childNodes[1].innerHTML, /Local cached note/);
+
+    // Now resolve the pending cloud Supabase query with an updated note -> card updates in place!
+    resolveCloudQuery({
+      data: [{
+        id: 'ann_cloud_2219',
+        pdf_file_id: 'pdf_cc',
+        page: 164,
+        highlighted_text: 'Art. 2219.',
+        notes: [],
+        tags: [],
+      }],
+      error: null,
+    });
+    await prewarmPromise;
+    await new Promise(r => setTimeout(r, 10));
+
+    const updatedAnnsEl = cardEl.querySelector('.codal-ref-card__anns');
+    assert.equal(_getHoverCardStateForTest().state.anns[0].id, 'ann_cloud_2219');
+    assert.ok(updatedAnnsEl.childNodes[0].textContent.includes('Your Annotations (1)'));
+  });
+
+  it('5. _showHoverCardForCitation cold provision path shows "Loading provision…" and renders codal text without waiting on Supabase', async () => {
+    let resolveCloudQuery;
+    _mockDbFromOverride = (table) => {
+      if (table === 'annotations') {
+        return new Promise((resolve) => { resolveCloudQuery = resolve; });
+      }
+      return { data: [], error: null };
+    };
+
+    let resolveProvision;
+    const hoverPromise = _showHoverCardForCitation({
+      citation: { kind: 'article', num: '2205', par: null, key: 'article:2205', rawText: 'Art. 2205' },
+      textNode: makeMockNode({ nodeType: 3, textContent: 'Art. 2205' }),
+      anchorRect: { left: 100, top: 100, right: 160, bottom: 118 },
+      deps: {
+        ensurePdfProvisionIndex: () => new Promise((resolve) => { resolveProvision = resolve; }),
+      },
+    });
+
+    // Immediately in loading state with "Loading provision…"
+    assert.equal(_getHoverCardStateForTest().state.loadingMsg, 'Loading provision…');
+
+    // Resolve provisions while Supabase is STILL pending -> hoverPromise resolves immediately!
+    resolveProvision({
+      provisions: {
+        'article:2205': { key: 'article:2205', label: 'Art. 2205', page: 161, bodyText: 'Art. 2205. Damages may be recovered.' },
+      },
+      pages: ['Art. 2205. Damages may be recovered.'],
+    });
+
+    const state = await hoverPromise;
+    assert.equal(state.loadingMsg, '');
+    assert.equal(state.provision?.label, 'Art. 2205');
+
+    // Clean up pending promise
+    resolveCloudQuery({ data: [], error: null });
+    await new Promise(r => setTimeout(r, 5));
+  });
+
+  it('6. saveMentioningBulletToPdf updates _annsCacheByPdf immediately and la:annotations-changed invalidates cached PDF annotations', async () => {
+    let annQueries = 0;
+    _mockDbFromOverride = (table) => {
+      if (table === 'annotations') {
+        annQueries++;
+        return {
+          data: [{
+            id: 'ann_2219',
+            pdf_file_id: 'pdf_cc',
+            page: 164,
+            highlighted_text: 'Art. 2219.',
+            notes: [],
+            tags: [],
+          }],
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    };
+
+    // Warm cloud cache via _loadAnnotationsForTargetPdf
+    const initial = await _loadAnnotationsForTargetPdf('pdf_cc');
+    assert.equal(annQueries, 1);
+    assert.equal(initial.anns[0].notes.length, 0);
+
+    // Save a new mentioning bullet -> updates _annsCacheByPdf immediately
+    await saveMentioningBulletToPdf({
+      citation: { kind: 'article', num: '2219', par: null, key: 'article:2219', rawText: 'Art. 2219' },
+      folderId: 'fold_child',
+      targetPdf: S.pdfs[0],
+      noteHtml: '<p>Instant bullet</p>',
+      tagName: 'Damages › Moral Damages',
+      deps: {
+        ensurePdfProvisionIndex: async () => ({
+          provisions: { 'article:2219': { key: 'article:2219', label: 'Art. 2219', page: 164 } },
+          pages: [],
+        }),
+        createNote: async (annId, html, orderIdx) => ({ id: 'note_instant', annotation_id: annId, note_html: html, order_index: orderIdx }),
+        addTagToAnn: async () => {},
+        broadcastAnnotationsChanged: () => {},
+      },
+    });
+
+    // Subsequent load sees the new note immediately with ZERO extra Supabase queries!
+    const afterSave = await _loadAnnotationsForTargetPdf('pdf_cc');
+    assert.equal(annQueries, 1, 'must reuse immediately-updated _annsCacheByPdf without extra Supabase query');
+    assert.equal(afterSave.anns[0].notes.length, 1);
+    assert.equal(afterSave.anns[0].notes[0].id, 'note_instant');
+
+    // la:annotations-changed invalidates _annsCacheByPdf for that PDF
+    globalThis.window.dispatchEvent(new CustomEvent('la:annotations-changed', { detail: { pdfId: 'pdf_cc' } }));
+    assert.equal(_getAnnsCacheEntryForTest('pdf_cc'), null);
+
+    await _loadAnnotationsForTargetPdf('pdf_cc');
+    assert.equal(annQueries, 2, 'after la:annotations-changed invalidation, next load refreshes from cloud');
+  });
+
+  it('7. (Review Focus stale-inflight race) stale inflight cloud fetch from prewarm does NOT overwrite local_anns_<id> or _annsCacheByPdf if la:annotations-changed or saveMentioningBulletToPdf mutates first', async () => {
+    const initialLocal = [
+      {
+        id: 'ann_2219',
+        pdf_file_id: 'pdf_cc',
+        page: 164,
+        highlighted_text: 'Art. 2219.',
+        notes: [],
+        tags: [],
+      },
+    ];
+    globalThis.localStorage.setItem('local_anns_pdf_cc', JSON.stringify(initialLocal));
+
+    let resolveStaleCloud;
+    _mockDbFromOverride = (table) => {
+      if (table === 'annotations') {
+        return new Promise((resolve) => { resolveStaleCloud = resolve; });
+      }
+      return { data: [], error: null };
+    };
+
+    // Start prewarm with inflight cloud fetch
+    const prewarmPromise = prewarmCodalRefForFolder('fold_child', {
+      ensurePdfProvisionIndex: async () => null,
+    });
+    await new Promise(r => setTimeout(r, 10));
+
+    // Scenario A: Another batch/editor mutates local_anns_pdf_cc and fires la:annotations-changed while prewarm is inflight
+    const newerLocal = [
+      {
+        id: 'ann_2219',
+        pdf_file_id: 'pdf_cc',
+        page: 164,
+        highlighted_text: 'Art. 2219.',
+        notes: [{ id: 'n_batch_1', annotation_id: 'ann_2219', note_html: '<p>New batch note</p>', order_index: 0 }],
+        tags: [],
+      },
+    ];
+    globalThis.localStorage.setItem('local_anns_pdf_cc', JSON.stringify(newerLocal));
+    globalThis.window.dispatchEvent(new CustomEvent('la:annotations-changed', { detail: { pdfId: 'pdf_cc' } }));
+
+    // Now the stale cloud fetch resolves with OLD empty notes
+    resolveStaleCloud({
+      data: [{
+        id: 'ann_2219',
+        pdf_file_id: 'pdf_cc',
+        page: 164,
+        highlighted_text: 'Art. 2219.',
+        notes: [],
+        tags: [],
+      }],
+      error: null,
+    });
+    const prewarmResult = await prewarmPromise;
+
+    // Must NOT overwrite local_anns_pdf_cc or _annsCacheByPdf with stale cloud data!
+    const persistedA = JSON.parse(globalThis.localStorage.getItem('local_anns_pdf_cc'));
+    assert.equal(persistedA[0].notes.length, 1);
+    assert.equal(persistedA[0].notes[0].id, 'n_batch_1');
+    assert.equal(prewarmResult.annsEntry?.anns[0].notes.length, 1);
+    assert.equal(prewarmResult.annsEntry?.anns[0].notes[0].id, 'n_batch_1');
+
+    // Scenario B: saveMentioningBulletToPdf mutates while a second inflight cloud fetch is pending
+    _resetHoverCachesForTest();
+    globalThis.localStorage.setItem('local_anns_pdf_cc', JSON.stringify(initialLocal));
+    let resolveStaleCloud2;
+    _mockDbFromOverride = (table) => {
+      if (table === 'annotations') {
+        return new Promise((resolve) => { resolveStaleCloud2 = resolve; });
+      }
+      return { data: [], error: null };
+    };
+
+    const inflightLoad = _loadAnnotationsForTargetPdf('pdf_cc');
+    await new Promise(r => setTimeout(r, 10));
+
+    await saveMentioningBulletToPdf({
+      citation: { kind: 'article', num: '2219', par: null, key: 'article:2219', rawText: 'Art. 2219' },
+      folderId: 'fold_child',
+      targetPdf: S.pdfs[0],
+      noteHtml: '<p>Saved while cloud inflight</p>',
+      tagName: 'Damages',
+      deps: {
+        loadAnnotations: async () => JSON.parse(globalThis.localStorage.getItem('local_anns_pdf_cc')),
+        ensurePdfProvisionIndex: async () => ({
+          provisions: { 'article:2219': { key: 'article:2219', label: 'Art. 2219', page: 164 } },
+          pages: [],
+        }),
+        createNote: async (annId, html, orderIdx) => ({ id: 'note_while_inflight', annotation_id: annId, note_html: html, order_index: orderIdx }),
+        addTagToAnn: async () => {},
+        broadcastAnnotationsChanged: () => {},
+      },
+    });
+
+    resolveStaleCloud2({
+      data: [{
+        id: 'ann_2219',
+        pdf_file_id: 'pdf_cc',
+        page: 164,
+        highlighted_text: 'Art. 2219.',
+        notes: [],
+        tags: [],
+      }],
+      error: null,
+    });
+    const staleLoadRes = await inflightLoad;
+
+    const persistedB = JSON.parse(globalThis.localStorage.getItem('local_anns_pdf_cc'));
+    assert.equal(persistedB[0].notes.length, 1);
+    assert.equal(persistedB[0].notes[0].id, 'note_while_inflight');
+    assert.equal(staleLoadRes.anns[0].notes.length, 1);
+    assert.equal(staleLoadRes.anns[0].notes[0].id, 'note_while_inflight');
+    assert.equal(staleLoadRes.byKey.get('article:2219')?.headerAnns.length, 1);
   });
 });
