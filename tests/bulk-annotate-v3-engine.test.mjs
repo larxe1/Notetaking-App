@@ -24,16 +24,20 @@ function makeMockPdfPage(pageNum, lines, { width = 612, height = 792 } = {}) {
   const fontSize = 12;
 
   for (const line of lines) {
-    const str = String(line || '');
+    const isObj = line && typeof line === 'object';
+    const str = String(isObj ? (line.str || '') : (line || ''));
+    const yPos = isObj && typeof line.y === 'number' ? line.y : curY;
     const w = Math.max(10, str.length * 6);
     items.push({
       str,
-      transform: [fontSize, 0, 0, fontSize, 50, curY],
+      transform: [fontSize, 0, 0, fontSize, 50, yPos],
       width: w,
       height: fontSize,
       fontName: 'Times-Roman',
     });
-    curY -= lineStep;
+    if (!isObj || typeof line.y !== 'number') {
+      curY -= lineStep;
+    }
   }
 
   return {
@@ -787,5 +791,167 @@ describe('V3-6: codal-ref-engine parseCitationsInText Upgrades', () => {
         { key: 'section:3', par: '4', roman: 'XIII', raw: '4' },
       ]
     );
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SUITE V3-7: Rule 111 Page-Break Spillover, Inline Prose Guard & Long Sections
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('V3-7: Rule 111 Page-Break, Inline Prose Guard & Diagnostic Fixes', () => {
+  it('1. prevents inline "section 2 of this Rule" from hijacking Section 2 or truncating Section 1 window', async () => {
+    const p4Lines = [
+      'RULE 111 — PROSECUTION OF CIVIL ACTION',
+      'SECTION 1. Institution of criminal and civil actions. — (a) When a criminal action is instituted, the civil action for the recovery of civil liability arising from the offense charged shall be deemed instituted with the criminal action unless the offended party waives the civil action.',
+      'The criminal action for violation of Batas Pambansa Blg. 22 shall be deemed to include the corresponding civil action. No reservation to file such civil action separately shall be allowed.',
+      'Upon filing of the aforesaid joint criminal and civil actions, the offended party shall pay in full the filing fees based on the amount of the check involved, which shall be considered as the actual damages claimed.',
+      'Where the offended party seeks to enforce civil liability against the accused by way of moral, nominal, temperate, or exemplary damages without specifying the amount thereof in the complaint or information, the filing fees therefor shall constitute a first lien on the judgment awarding such damages.',
+      'Where the amount of damages, other than actual, is specified in the complaint or information, the corresponding filing fees shall be paid by the offended party upon the filing thereof in court.',
+      'Except as otherwise provided in these Rules, no filing fees shall be required for actual damages.',
+      'No counterclaim, cross-claim or third-party complaint may be filed by the accused in the criminal case, but any cause of action which could have been the subject thereof may be litigated in a separate civil action. (1a)',
+    ];
+    const p5Lines = [
+      '(b) Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case.',
+      'If the application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions. (cir. 57-97)',
+      'Sec. 2. When separate civil action is suspended. — After the criminal action has been commenced, the separate civil action arising therefrom cannot be instituted until final judgment has been entered in the criminal action.',
+    ];
+    const stream = await buildStreamFromPages([
+      makeMockPdfPage(1, ['Table of Contents']),
+      makeMockPdfPage(2, ['RULE 110 — Prosecution of Offenses']),
+      makeMockPdfPage(3, ['Sec. 16. Intervention of the offended party in criminal action.']),
+      makeMockPdfPage(4, p4Lines),
+      makeMockPdfPage(5, p5Lines),
+    ]);
+
+    const parsed = parseCodalAnnotations(`### Rule 111 — Prosecution of Civil Action
+
+#### Section 1. Institution of criminal and civil actions
+
+> Sec. 1. Institution of criminal and civil actions.
+
+##### Phrase-by-Phrase Breakdown of Section 1
+
+###### 1. "Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case. If the application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions."
+Consolidation rule with Section 2.
+
+#### Section 2. When separate civil action is suspended
+
+> Sec. 2. When separate civil action is suspended.
+Suspension commentary.
+`);
+
+    const res = matchCodalSectionsToPdf(parsed, stream, { targetPdfName: 'Criminal Procedure.pdf' });
+    assert.equal(res.sections[0].headerMatch.page, 4);
+    assert.equal(res.sections[0].phraseMatches[0].status, 'exact');
+    assert.equal(res.sections[0].phraseMatches[0].page, 5);
+    assert.equal(res.sections[1].headerMatch.status, 'exact');
+    assert.equal(res.sections[1].headerMatch.page, 5);
+    assert.ok(res.sections[1].headerMatch.matchedText.includes('Sec. 2'));
+    assert.ok(!res.sections[1].headerMatch.matchedText.includes('section 2 of this Rule'));
+  });
+
+  it('2. bridges running header and page number across page break (p. 4 -> p. 5) and excludes margin header/footer rects', async () => {
+    const stream = await buildStreamFromPages([
+      makeMockPdfPage(1, ['Intro']),
+      makeMockPdfPage(2, ['Rule 110']),
+      makeMockPdfPage(3, ['Rule 110 Sec. 16']),
+      makeMockPdfPage(4, [
+        { str: 'RULE 111', y: 710 },
+        { str: 'SECTION 1. Institution of criminal and civil actions.', y: 690 },
+        { str: '(b) Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case. If the', y: 660 },
+        { str: '4', y: 24 },
+      ]),
+      makeMockPdfPage(5, [
+        { str: 'REVISED RULES OF CRIMINAL PROCEDURE', y: 776 },
+        { str: 'application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions. (cir. 57-97)', y: 700 },
+        { str: 'Sec. 2. When separate civil action is suspended.', y: 660 },
+      ]),
+    ]);
+
+    const parsed = parseCodalAnnotations(`#### Section 1. Institution of criminal and civil actions
+
+##### Phrase-by-Phrase Breakdown
+
+###### 1. "Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case. If the application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions."
+Should bridge page 4 footer and page 5 running header cleanly.
+`);
+
+    const res = matchCodalSectionsToPdf(parsed, stream, { targetPdfName: 'Criminal Procedure.pdf' });
+    const pm = res.sections[0].phraseMatches[0];
+    assert.equal(pm.status, 'exact');
+    assert.deepEqual(pm.pages, [4, 5]);
+    assert.ok(pm.rects.every(r => r.y >= 0.06 && r.y <= 0.94), 'margin running header/footer rects must be excluded');
+  });
+
+  it('3. matches verbatim phrase when query appends trailing (cir. 57-97) omitted in PDF and vice versa', async () => {
+    const streamNoTag = await buildStreamFromPages([
+      makeMockPdfPage(4, [
+        'Sec. 1. Institution of criminal and civil actions.',
+        'Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case. If the application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions.',
+      ]),
+    ]);
+
+    const qWithTag = 'Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case. If the application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions. (cir. 57-97)';
+    const rem1 = rematchSingleTarget(qWithTag, streamNoTag);
+    assert.equal(rem1.status, 'exact');
+
+    const streamWithTag = await buildStreamFromPages([
+      makeMockPdfPage(4, [
+        'Sec. 1. Institution of criminal and civil actions.',
+        qWithTag,
+      ]),
+    ]);
+    const qNoTag = 'Where the civil action has been filed separately and trial thereof has not yet commenced, it may be consolidated with the criminal action upon application with the court trying the latter case. If the application is granted, the trial of both actions shall proceed in accordance with section 2 of this Rule governing consolidation of the civil and criminal actions.';
+    const rem2 = rematchSingleTarget(qNoTag, streamWithTag);
+    assert.equal(rem2.status, 'exact');
+  });
+
+  it('4. matches adjacent (1a)(b) paragraph marker without intervening whitespace', async () => {
+    const stream = await buildStreamFromPages([
+      makeMockPdfPage(4, [
+        'Sec. 1. Institution of criminal and civil actions. — (a) General rule text.',
+        'No counterclaim may be litigated in a separate civil action. (1a)(b) The criminal action for violation of Batas Pambansa Blg. 22 shall be deemed to include the corresponding civil action.',
+      ]),
+    ]);
+
+    const parsed = parseCodalAnnotations(`### Section 1. Institution of criminal and civil actions
+
+#### Section 1(b)
+Applies specifically to Batas Pambansa Blg. 22 checks.
+`);
+    const res = matchCodalSectionsToPdf(parsed, stream);
+    assert.equal(res.sections[0].paragraphMatches.length, 1);
+    const par = res.sections[0].paragraphMatches[0];
+    assert.equal(par.status, 'exact');
+    assert.ok(par.matchedText.includes('(b) The criminal action for violation of Batas Pambansa Blg. 22'));
+  });
+
+  it('5. scans long 9-paragraph sections past paragraphs 1-2 for partial diagnostic matches instead of capping on stop words', async () => {
+    const filler = Array.from({ length: 8 }, (_, idx) =>
+      `(${String.fromCharCode(97 + idx)}) In this action the plaintiff shall pay and file the claim with the court of justice and the party may pursue the remedy in due course (${idx + 1}).`
+    );
+    const stream = await buildStreamFromPages([
+      makeMockPdfPage(4, [
+        'Sec. 1. Institution of criminal and civil actions.',
+        ...filler,
+      ]),
+      makeMockPdfPage(5, [
+        'Consolidation of separate civil actions pending before the regional trial tribunal shall be ordered upon motion.',
+        'Sec. 2. When separate civil action is suspended.',
+      ]),
+    ]);
+
+    const parsed = parseCodalAnnotations(`### Section 1. Institution of criminal and civil actions
+
+##### Phrase-by-Phrase Breakdown
+
+###### 1. "Consolidation of pending civil actions may require leave of the appellate tribunal before trial commences"
+Unmatched diagnostic check.
+`);
+    const res = matchCodalSectionsToPdf(parsed, stream);
+    const pm = res.sections[0].phraseMatches[0];
+    assert.equal(pm.status, 'unmatched');
+    assert.equal(pm.diagnostic.closestPage, 5);
+    assert.ok(pm.diagnostic.closestScore >= 0.4, `expected p. 5 partial score >= 0.4, got ${pm.diagnostic.closestScore}`);
   });
 });
