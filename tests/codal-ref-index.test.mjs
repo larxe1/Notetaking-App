@@ -344,5 +344,75 @@ describe('Task 4: src/codal-ref.js — Default Reference PDF & Backlink Indexer'
     const resAll = await ensurePdfBacklinksIndex('pdf_1786177138060', { includeArchived: true, deps });
     assert.ok(loadedFolderIds.includes('fold_arch_1'));
     assert.equal(resAll.mentionsByKey['article:2205'].length, 2);
+
+    // Subsequent default scan (includeArchived: false) -> MUST NOT re-fetch archived folder
+    // AND MUST preserve cached archived mentions & hashes
+    const loadsBefore = loadedFolderIds.length;
+    const resAfter = await ensurePdfBacklinksIndex('pdf_1786177138060', { includeArchived: false, deps });
+    const newLoads = loadedFolderIds.slice(loadsBefore);
+    assert.ok(!newLoads.includes('fold_arch_1'), 're-running includeArchived:false must not re-fetch archived folders');
+    assert.equal(resAfter.mentionsByKey['article:2205'].length, 2, 'cached archived mention must be preserved');
+    assert.ok(resAfter.folderHashes.fold_arch_1, 'cached archived folderHash must be preserved');
+  });
+
+  it('5. getBacklinksForHighlight returns activeMentions, archivedMentions, archivedByTerm, and archivedCount grouped by semester', async () => {
+    S.subjects.push({ id: 'subj_past_2', name: 'Obligations' });
+    S.archivedSubjects = new Set(['subj_arch', 'subj_past_2']);
+    S.folders.push({ id: 'fold_past_2', name: 'Breach Notes', subject_id: 'subj_past_2', parent_folder_id: null });
+    S.semesters = {
+      updatedAt: 500,
+      activeTermId: 'term_cur',
+      terms: [
+        { id: 'term_cur', name: '2Y Sem 2', archived: false, createdAt: 300, archivedAt: null, subjectIds: ['subj_torts', 'subj_sales'] },
+        { id: 'term_old', name: '1Y Sem 1', archived: true, createdAt: 100, archivedAt: 200, subjectIds: ['subj_past_2'] },
+      ],
+      coreCodalSubjectIds: [],
+    };
+    await setSubjectDefaultRefPdf('subj_torts', 'pdf_1786177138060');
+    await setSubjectDefaultRefPdf('subj_arch', 'pdf_1786177138060');
+    await setSubjectDefaultRefPdf('subj_past_2', 'pdf_1786177138060');
+
+    const cacheStore = new Map();
+    const deps = {
+      getCodalRefCache: async (k) => cacheStore.get(k) || null,
+      setCodalRefCache: async (rec) => { cacheStore.set(rec.key, rec); return true; },
+      getCachedPdfTextIndex: async () => ({
+        pdf_id: 'pdf_1786177138060',
+        total_pages: 1,
+        pages: ['Art. 2205. Damages may be recovered.'],
+        updated_at: 1000,
+      }),
+    };
+
+    await ensurePdfProvisionIndex('pdf_1786177138060', { deps });
+    await updateFolderBacklinksForFolder('fold_earning', '<p>Active Art. 2205 note.</p>', { deps });
+    await updateFolderBacklinksForFolder('fold_past_2', '<p>1Y Sem 1 Art. 2205 note.</p>', { deps });
+    await updateFolderBacklinksForFolder('fold_arch_1', '<p>Legacy archived Art. 2205 note.</p>', { deps });
+
+    // Default call: mentions is active-only, archived fields still populated
+    const blActive = getBacklinksForHighlight(
+      { highlighted_text: 'Art. 2205.', page: 1 },
+      'pdf_1786177138060',
+    );
+    assert.ok(blActive);
+    assert.equal(blActive.mentions.length, 1);
+    assert.equal(blActive.activeMentions.length, 1);
+    assert.equal(blActive.activeMentions[0].folderId, 'fold_earning');
+    assert.equal(blActive.archivedCount, 2);
+    assert.equal(blActive.archivedMentions.length, 2);
+    assert.equal(blActive.archivedByTerm.length, 2);
+    assert.equal(blActive.archivedByTerm[0].termName, '1Y Sem 1');
+    assert.equal(blActive.archivedByTerm[0].mentions[0].folderId, 'fold_past_2');
+    assert.equal(blActive.archivedByTerm[1].termName, 'Archived Subjects');
+    assert.equal(blActive.archivedByTerm[1].mentions[0].folderId, 'fold_arch_1');
+
+    // includeArchived: true -> mentions includes active + archived
+    const blAll = getBacklinksForHighlight(
+      { highlighted_text: 'Art. 2205.', page: 1 },
+      'pdf_1786177138060',
+      { includeArchived: true },
+    );
+    assert.equal(blAll.mentions.length, 3);
+    assert.equal(blAll.archivedCount, 2);
   });
 });

@@ -3,7 +3,7 @@
 // Network-First with Cache Fallback for Offline Study
 // ═══════════════════════════════════════════════
 
-const CACHE_NAME = 'legal-annotator-shell-v138';
+const CACHE_NAME = 'legal-annotator-shell-v139';
 
 const STATIC_ASSETS = [
   './',
@@ -63,7 +63,11 @@ const STATIC_ASSETS = [
   './src/schedule.js',
   './src/page-range.js',
   './src/smart-copy.js',
+  './src/semester-engine.js',
+  './src/semester-ui.js',
   './src/syllabus.js',
+  './src/syllabus-scaffold-engine.js',
+  './src/syllabus-scaffold.js',
   './src/tags.js',
   './src/thumbnails.js',
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',

@@ -111,6 +111,7 @@ AS $$
     'pdf_bookmarks', (SELECT jsonb_build_array(COUNT(*), MAX(id)) FROM public.pdf_bookmarks),
     'pdf_notes', (SELECT jsonb_build_array(COUNT(*), MAX(updated_at), COALESCE(SUM(length(content)), 0), COALESCE(SUM(length(digest)), 0)) FROM public.pdf_notes),
     'dictionary', (SELECT jsonb_build_array(COUNT(*), COALESCE(SUM(length(definition)), 0)) FROM public.dictionary),
+    'codal_amendments', (SELECT jsonb_build_array(COUNT(*), MAX(updated_at)) FROM public.codal_amendments),
     'app_settings', (SELECT jsonb_build_array(COUNT(*), COALESCE(SUM(length(value)), 0)) FROM public.app_settings WHERE key NOT LIKE 'ocr_cache_%' AND key NOT LIKE 'read_pos_%' AND key NOT LIKE 'folder_read_pos_%' AND key <> 'backup_last_meta_v1')
   );
 $$;

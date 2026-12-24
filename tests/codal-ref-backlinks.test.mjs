@@ -309,6 +309,8 @@ describe('Task 6: PDF Highlight Backlinks & Topic Chip Rendering', () => {
       subjects: { subj_damages: 'pdf_civil' },
       folders: {},
     };
+    S.archivedSubjects = new Set();
+    S.semesters = { updatedAt: 0, activeTermId: null, terms: [], coreCodalSubjectIds: [] };
     S.annotations = [];
     S.selAnn = null;
   });
@@ -511,5 +513,88 @@ describe('Task 6: PDF Highlight Backlinks & Topic Chip Rendering', () => {
     assert.ok(noteCard.innerHTML.includes('class="note-topic-chip"'), 'note card must render .note-topic-chip');
     assert.ok(noteCard.innerHTML.includes('Actual or Compensatory › Earning capacity'));
     assert.ok(noteCard.innerHTML.includes('data-source-folder-id="fold_1"'));
+  });
+
+  it('renders Current Semester vs collapsible Past Semesters grouping and "+ N mentions from past semesters" tooltip note', async () => {
+    S.subjects.push({ id: 'subj_past', name: 'Obligations & Contracts' });
+    S.archivedSubjects = new Set(['subj_past']);
+    S.semesters = {
+      updatedAt: 999,
+      activeTermId: 'term_now',
+      terms: [
+        { id: 'term_now', name: '2Y Sem 2', archived: false, createdAt: 500, archivedAt: null, subjectIds: ['subj_damages'] },
+        { id: 'term_old', name: '1Y Sem 2', archived: true, createdAt: 100, archivedAt: 200, subjectIds: ['subj_past'] },
+      ],
+      coreCodalSubjectIds: [],
+    };
+    S.codalDefaultPdfs.subjects.subj_past = 'pdf_civil';
+    S.folders.push({
+      id: 'fold_past_1',
+      subject_id: 'subj_past',
+      parent_folder_id: null,
+      name: 'Remedies',
+      notes: '<p>Compare Art. 2205 with Art. 1170 damages.</p>',
+    });
+
+    const deps = makeDeps([
+      'Art. 2205. Damages may be recovered.',
+    ]);
+    await ensurePdfProvisionIndex('pdf_civil', { deps });
+    await ensurePdfBacklinksIndex('pdf_civil', { includeArchived: true, deps });
+
+    const ann = {
+      id: 'ann_cross_sem',
+      pdf_file_id: 'pdf_civil',
+      page: 1,
+      highlighted_text: 'Art. 2205.',
+      notes: [],
+      hex_color: '#c9a84c',
+    };
+
+    // Tooltip shows active mentions + muted past semesters note
+    const tipHtml = buildAnnTooltipHtmlForTest(ann);
+    assert.ok(tipHtml.includes('Mentioned in Folder Notes (2)'), `expected active count 2 in: ${tipHtml}`);
+    assert.ok(tipHtml.includes('class="ann-tip-past-note"'), `expected .ann-tip-past-note in: ${tipHtml}`);
+    assert.ok(tipHtml.includes('+ 1 mention from past semesters'), `expected singular past mention note in: ${tipHtml}`);
+
+    // Tooltip cache invalidates when S.semesters.updatedAt / archivedSubjects changes
+    S.archivedSubjects = new Set(['subj_past', 'subj_damages']);
+    S.semesters = { ...S.semesters, updatedAt: 1001 };
+    const tipAfterMove = buildAnnTooltipHtmlForTest(ann);
+    assert.ok(tipAfterMove.includes('+ 3 mentions from past semesters'), `expected plural 3 past mentions in: ${tipAfterMove}`);
+    assert.ok(!tipAfterMove.includes('Mentioned in Folder Notes (2)'), 'active header must disappear when all mentions are archived');
+
+    // Restore active state for side panel check
+    S.archivedSubjects = new Set(['subj_past']);
+    S.semesters = { ...S.semesters, updatedAt: 1002 };
+
+    openAnnPanel(ann);
+    const sec = domById.get('ann-backlinks-section');
+    assert.equal(sec.hidden, false);
+
+    const currentGroup = sec.querySelector('.ann-backlinks__group--current');
+    assert.ok(currentGroup, 'expected Current Semester group');
+    assert.equal(currentGroup.querySelector('.backlinks-group-hdr')?.textContent, 'Current Semester (2)');
+    assert.equal(currentGroup.querySelectorAll('.ann-backlink-item').length, 2);
+
+    const pastDetails = sec.querySelector('.backlinks-past-details');
+    assert.ok(pastDetails, 'expected collapsible .backlinks-past-details');
+    assert.equal(pastDetails.open, false, 'Past Semesters must default collapsed');
+    assert.equal(pastDetails.querySelector('.backlinks-past-summary')?.textContent, 'Past Semesters (1)');
+    assert.equal(pastDetails.querySelector('.backlinks-term-subhdr')?.textContent, '1Y Sem 2 (1)');
+    const archivedItems = pastDetails.querySelectorAll('.ann-backlink-item');
+    assert.equal(archivedItems.length, 1);
+    assert.ok(archivedItems[0].querySelector('.ann-backlink-folder')?.textContent.includes('Obligations & Contracts · Remedies'));
+
+    // Expanding Past Semesters then collapsing/expanding outer toggle must keep live count (3)
+    const toggleBtn = sec.querySelector('.ann-backlinks__toggle');
+    assert.ok(toggleBtn.textContent.includes('(2)'));
+    pastDetails.open = true;
+    pastDetails.dispatchEvent({ type: 'toggle' });
+    assert.ok(toggleBtn.textContent.includes('(3)'), `expected live count (3) after expanding Past Semesters, got: ${toggleBtn.textContent}`);
+    toggleBtn.click(); // collapse
+    assert.ok(toggleBtn.textContent.includes('(3)'), `expected live count (3) after collapsing outer toggle, got: ${toggleBtn.textContent}`);
+    toggleBtn.click(); // expand
+    assert.ok(toggleBtn.textContent.includes('(3)'), `expected live count (3) after re-expanding outer toggle, got: ${toggleBtn.textContent}`);
   });
 });
