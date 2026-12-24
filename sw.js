@@ -3,7 +3,7 @@
 // Network-First with Cache Fallback for Offline Study
 // ═══════════════════════════════════════════════
 
-const CACHE_NAME = 'legal-annotator-shell-v133';
+const CACHE_NAME = 'legal-annotator-shell-v138';
 
 const STATIC_ASSETS = [
   './',
@@ -28,6 +28,11 @@ const STATIC_ASSETS = [
   './src/annotate.js',
   './src/bulk-annotate.js',
   './src/bulk-annotate-engine.js',
+  './src/bulk-annotate-store.js',
+  './src/codal-ref.js',
+  './src/codal-ref-engine.js',
+  './src/codal-ref-hover.js',
+  './src/codal-amendments.js',
   './src/viewer.js',
   './src/db.js',
   './src/drive.js',
@@ -49,6 +54,7 @@ const STATIC_ASSETS = [
   './src/diagram.js',
   './src/pdflink.js',
   './src/pen.js',
+  './src/touch-gesture-engine.js',
   './src/panel-find.js',
   './src/ai.js',
   './src/goodnotes-ui.js',
